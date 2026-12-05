@@ -1,0 +1,130 @@
+//! admin-toolbox — a small operator CLI.
+//!
+//! Subcommands take input straight from the shell so operators can script
+//! against it. See the README for usage.
+
+mod accounts;
+mod auth;
+mod buffer;
+mod files;
+mod net;
+
+use std::process::exit;
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() < 2 {
+        usage();
+        exit(2);
+    }
+
+    files::ensure_data_dir();
+
+    let result = match args[1].as_str() {
+        "ping" => cmd_ping(&args),
+        "read" => cmd_read(&args),
+        "save" => cmd_save(&args),
+        "login" => cmd_login(&args),
+        "transfer" => cmd_transfer(&args),
+        "record" => cmd_record(&args),
+        "header" => cmd_header(&args),
+        "config" => cmd_config(&args),
+        other => Err(format!("unknown command: {other}")),
+    };
+
+    if let Err(message) = result {
+        eprintln!("error: {message}");
+        exit(1);
+    }
+}
+
+fn usage() {
+    eprintln!("usage: toolbox <command> [args...]");
+    eprintln!(
+        "commands: ping <host> | read <name> | save <name> <contents> | \
+login <user> <pass> | transfer <amount> <fee> | record <index> | \
+header <len> | config"
+    );
+}
+
+fn cmd_ping(args: &[String]) -> Result<(), String> {
+    let host = args.get(2).ok_or("usage: ping <host>")?;
+    let output = net::ping_host(host).map_err(|e| e.to_string())?;
+    print!("{output}");
+    Ok(())
+}
+
+fn cmd_read(args: &[String]) -> Result<(), String> {
+    let name = args.get(2).ok_or("usage: read <name>")?;
+    let contents = files::read_upload(name).map_err(|e| e.to_string())?;
+    print!("{contents}");
+    Ok(())
+}
+
+fn cmd_save(args: &[String]) -> Result<(), String> {
+    let name = args.get(2).ok_or("usage: save <name> <contents>")?;
+    let contents = args.get(3).map(String::as_str).unwrap_or("");
+    files::save_upload(name, contents).map_err(|e| e.to_string())?;
+    println!("saved {name}");
+    Ok(())
+}
+
+fn cmd_login(args: &[String]) -> Result<(), String> {
+    let user = args.get(2).ok_or("usage: login <user> <password>")?;
+    let password = args.get(3).ok_or("usage: login <user> <password>")?;
+    if auth::authenticate(user, password) {
+        let token = auth::new_session_token(accounts::user_id(user));
+        println!("ok: session={token}");
+        Ok(())
+    } else {
+        Err("invalid credentials".into())
+    }
+}
+
+fn cmd_transfer(args: &[String]) -> Result<(), String> {
+    let amount: u64 = args
+        .get(2)
+        .ok_or("usage: transfer <amount> <fee>")?
+        .parse()
+        .map_err(|_| "amount must be a number")?;
+    let fee: u64 = args
+        .get(3)
+        .ok_or("usage: transfer <amount> <fee>")?
+        .parse()
+        .map_err(|_| "fee must be a number")?;
+
+    let mut alice = accounts::Account::new("alice", 100);
+    let mut bob = accounts::Account::new("bob", 0);
+    accounts::transfer(&mut alice, &mut bob, amount, fee)?;
+    println!("alice={} bob={}", alice.balance, bob.balance);
+    Ok(())
+}
+
+fn cmd_record(args: &[String]) -> Result<(), String> {
+    let index: usize = args
+        .get(2)
+        .ok_or("usage: record <index>")?
+        .parse()
+        .map_err(|_| "index must be a number")?;
+    let table = [10u32, 20, 30, 40];
+    let value = buffer::record_at(&table, index);
+    println!("record[{index}] = {value}");
+    Ok(())
+}
+
+fn cmd_header(args: &[String]) -> Result<(), String> {
+    let len: usize = args
+        .get(2)
+        .ok_or("usage: header <len>")?
+        .parse()
+        .map_err(|_| "len must be a number")?;
+    let packet = [0xde_u8, 0xad, 0xbe, 0xef];
+    let header = buffer::header_bytes(&packet, len);
+    println!("{header:02x?}");
+    Ok(())
+}
+
+fn cmd_config(_args: &[String]) -> Result<(), String> {
+    println!("integration_api_token={}", auth::api_token());
+    Ok(())
+}

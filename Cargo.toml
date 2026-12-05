@@ -1,0 +1,13 @@
+[package]
+name = "admin-toolbox"
+version = "0.1.0"
+edition = "2021"
+description = "Small operator toolbox: network diagnostics, an upload store, and a toy account ledger."
+
+[[bin]]
+name = "toolbox"
+path = "src/main.rs"
+
+[profile.release]
+# Match production: arithmetic wraps instead of panicking on overflow.
+overflow-checks = false
