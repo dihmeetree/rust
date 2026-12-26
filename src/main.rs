@@ -12,7 +12,7 @@ mod net;
 use std::process::exit;
 
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
+    let args = collect_args(std::env::args_os());
     if args.len() < 2 {
         usage();
         exit(2);
@@ -36,6 +36,14 @@ fn main() {
         eprintln!("error: {message}");
         exit(1);
     }
+}
+
+/// Turn raw argv entries into strings, replacing any bytes that are not valid
+/// UTF-8 with U+FFFD so every argument is still available to the commands.
+fn collect_args<I: IntoIterator<Item = std::ffi::OsString>>(raw: I) -> Vec<String> {
+    raw.into_iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect()
 }
 
 fn usage() {
@@ -193,6 +201,23 @@ mod tests {
 
         let name = "t\x1b[2K\rx";
         assert_eq!(saved_message(name), "saved t\\u{1b}[2K\\u{d}x");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn collect_args_keeps_non_utf8_arguments_as_text() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+
+        let raw = vec![
+            OsString::from("toolbox"),
+            OsString::from("save"),
+            OsString::from_vec(b"a\xff".to_vec()),
+        ];
+        assert_eq!(
+            collect_args(raw),
+            ["toolbox", "save", "a\u{fffd}"].map(String::from)
+        );
     }
 
     #[test]
