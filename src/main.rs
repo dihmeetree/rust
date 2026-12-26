@@ -29,7 +29,7 @@ fn main() {
         "record" => cmd_record(&args),
         "header" => cmd_header(&args),
         "config" => cmd_config(&args),
-        other => Err(format!("unknown command: {other}")),
+        other => Err(unknown_command_error(other)),
     };
 
     if let Err(message) = result {
@@ -79,8 +79,16 @@ fn cmd_save(args: &[String]) -> Result<(), String> {
     let name = args.get(2).ok_or("usage: save <name> <contents>")?;
     let contents = args.get(3).map(String::as_str).unwrap_or("");
     files::save_upload(name, contents).map_err(|e| e.to_string())?;
-    println!("saved {name}");
+    println!("{}", saved_message(name));
     Ok(())
+}
+
+fn saved_message(name: &str) -> String {
+    format!("saved {}", terminal_safe(name))
+}
+
+fn unknown_command_error(command: &str) -> String {
+    format!("unknown command: {}", terminal_safe(command))
 }
 
 fn cmd_login(args: &[String]) -> Result<(), String> {
@@ -154,6 +162,16 @@ mod tests {
         assert!(!shown
             .chars()
             .any(|c| c.is_control() && c != '\n' && c != '\t'));
+    }
+
+    #[test]
+    fn echoed_names_have_control_characters_escaped() {
+        let command = "bogus\x1b[31m";
+        let message = unknown_command_error(command);
+        assert_eq!(message, "unknown command: bogus\\u{1b}[31m");
+
+        let name = "t\x1b[2K\rx";
+        assert_eq!(saved_message(name), "saved t\\u{1b}[2K\\u{d}x");
     }
 
     #[test]
