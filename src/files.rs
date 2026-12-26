@@ -38,7 +38,8 @@ fn upload_path(name: &str) -> std::io::Result<PathBuf> {
 /// Resolve `name` inside `dir`, as `upload_path` does for the upload directory.
 ///
 /// An entry that already exists must be a regular file or directory itself,
-/// not a symbolic link, so reads and writes only touch the entry in `dir`.
+/// not a symbolic link or another special file, so reads and writes only
+/// touch the entry in `dir`.
 fn upload_path_in(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
     let mut parts = Path::new(name).components();
     match (parts.next(), parts.next()) {
@@ -52,11 +53,11 @@ fn upload_path_in(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
     }
     let path = dir.join(name);
     match fs::symlink_metadata(&path) {
-        Ok(meta) if meta.file_type().is_symlink() => Err(std::io::Error::new(
+        Ok(meta) if meta.is_file() || meta.is_dir() => Ok(path),
+        Ok(_) => Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "upload entry is not a regular file",
         )),
-        Ok(_) => Ok(path),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(path),
         Err(e) => Err(e),
     }
@@ -135,5 +136,24 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
 
         assert!(result.is_err(), "accepted a symbolic link");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn named_pipe_in_data_dir_is_rejected() {
+        let dir =
+            std::env::temp_dir().join(format!("toolbox-upload-test-{}-fifo", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let status = std::process::Command::new("mkfifo")
+            .arg(dir.join("pipe"))
+            .status()
+            .unwrap();
+        assert!(status.success(), "mkfifo failed");
+
+        let result = upload_path_in(&dir, "pipe");
+        let _ = fs::remove_dir_all(&dir);
+
+        assert!(result.is_err(), "accepted a named pipe");
     }
 }
