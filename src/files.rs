@@ -20,13 +20,33 @@ pub fn ensure_data_dir() {
 /// Only a single plain file name is accepted. Names with a directory part,
 /// a root, or a `.`/`..` component are rejected with `InvalidInput`.
 fn upload_path(name: &str) -> std::io::Result<PathBuf> {
+    upload_path_in(Path::new(DATA_DIR), name)
+}
+
+/// Resolve `name` inside `dir`, as `upload_path` does for the upload directory.
+///
+/// An entry that already exists must be a regular file or directory itself,
+/// not a symbolic link, so reads and writes only touch the entry in `dir`.
+fn upload_path_in(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
     let mut parts = Path::new(name).components();
     match (parts.next(), parts.next()) {
-        (Some(Component::Normal(_)), None) => Ok(Path::new(DATA_DIR).join(name)),
-        _ => Err(std::io::Error::new(
+        (Some(Component::Normal(_)), None) => {}
+        _ => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "file name must be a single plain name",
+            ))
+        }
+    }
+    let path = dir.join(name);
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.file_type().is_symlink() => Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "file name must be a single plain name",
+            "upload entry is not a regular file",
         )),
+        Ok(_) => Ok(path),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(path),
+        Err(e) => Err(e),
     }
 }
 
@@ -65,5 +85,25 @@ mod tests {
             assert!(upload_path(name).is_err(), "accepted {name:?}");
             assert!(read_upload(name).is_err(), "read accepted {name:?}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn existing_symlink_in_data_dir_is_rejected() {
+        let dir = std::env::temp_dir().join(format!(
+            "toolbox-upload-test-{}-symlink",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("target.txt");
+        fs::write(&target, "original").unwrap();
+        let link = dir.join("link.txt");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        let result = upload_path_in(&dir, "link.txt");
+        let _ = fs::remove_dir_all(&dir);
+
+        assert!(result.is_err(), "accepted a symbolic link");
     }
 }
