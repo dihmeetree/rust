@@ -107,9 +107,29 @@ fn cmd_record(args: &[String]) -> Result<(), String> {
         .parse()
         .map_err(|_| "index must be a number")?;
     let table = [10u32, 20, 30, 40];
-    let value = buffer::record_at(&table, index);
+    let value = buffer::record_at(&table, index)
+        .ok_or_else(|| format!("index must be less than {}", table.len()))?;
     println!("record[{index}] = {value}");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn record_rejects_index_past_table() {
+        let args = ["toolbox".to_string(), "record".to_string(), "4".to_string()];
+        assert!(cmd_record(&args).is_err());
+        let args = ["toolbox".to_string(), "record".to_string(), "100".to_string()];
+        assert!(cmd_record(&args).is_err());
+    }
+
+    #[test]
+    fn record_returns_value_in_range() {
+        let args = ["toolbox".to_string(), "record".to_string(), "3".to_string()];
+        assert!(cmd_record(&args).is_ok());
+    }
 }
 
 fn cmd_header(args: &[String]) -> Result<(), String> {
