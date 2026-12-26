@@ -76,7 +76,8 @@ pub fn read_upload(name: &str) -> std::io::Result<String> {
 /// Reads at most one byte past the limit, so a larger entry is rejected
 /// with `InvalidData` without loading all of it.
 fn read_upload_in(dir: &Path, name: &str) -> std::io::Result<String> {
-    let file = fs::File::open(upload_path_in(dir, name)?)?;
+    let path = upload_path_in(dir, name)?;
+    let file = open_no_follow(&path, OpenOptions::new().read(true))?;
     let mut contents = String::new();
     file.take(MAX_READ_BYTES + 1)
         .read_to_string(&mut contents)?;
@@ -91,7 +92,29 @@ fn read_upload_in(dir: &Path, name: &str) -> std::io::Result<String> {
 
 /// Persist `contents` under `name` in the upload directory.
 pub fn save_upload(name: &str, contents: &str) -> std::io::Result<()> {
-    fs::write(upload_path(name)?, contents)
+    save_upload_in(Path::new(DATA_DIR), name, contents)
+}
+
+/// Write `contents` to `name` in `dir`, creating or replacing the entry.
+fn save_upload_in(dir: &Path, name: &str, contents: &str) -> std::io::Result<()> {
+    let path = upload_path_in(dir, name)?;
+    let mut file = open_no_follow(
+        &path,
+        OpenOptions::new().write(true).create(true).truncate(true),
+    )?;
+    file.write_all(contents.as_bytes())
+}
+
+/// Open `path` with `options`. On Unix a symbolic link at `path` is not
+/// followed: the open fails instead of reaching the link's target.
+fn open_no_follow(path: &Path, options: &OpenOptions) -> std::io::Result<fs::File> {
+    let mut options = options.clone();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    options.open(path)
 }
 
 #[cfg(test)]
@@ -195,5 +218,45 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
 
         assert!(result.is_err(), "accepted a named pipe");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_does_not_follow_a_symlink_at_the_entry() {
+        let dir = std::env::temp_dir().join(format!(
+            "toolbox-upload-test-{}-nofollow",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("target.txt");
+        fs::write(&target, "original").unwrap();
+        let link = dir.join("link.txt");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        let read = open_no_follow(&link, OpenOptions::new().read(true));
+        let write = open_no_follow(&link, OpenOptions::new().write(true).truncate(true));
+        let kept = fs::read_to_string(&target).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+
+        assert!(read.is_err(), "read followed a symbolic link");
+        assert!(write.is_err(), "write followed a symbolic link");
+        assert_eq!(kept, "original");
+    }
+
+    #[test]
+    fn saved_upload_reads_back() {
+        let dir =
+            std::env::temp_dir().join(format!("toolbox-upload-test-{}-save", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let saved = save_upload_in(&dir, "note.txt", "first");
+        let saved_again = save_upload_in(&dir, "note.txt", "second");
+        let read = read_upload_in(&dir, "note.txt");
+        let _ = fs::remove_dir_all(&dir);
+
+        assert!(saved.is_ok() && saved_again.is_ok());
+        assert_eq!(read.unwrap(), "second");
     }
 }

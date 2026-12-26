@@ -8,6 +8,9 @@ description = "Small operator toolbox: network diagnostics, an upload store, and
 name = "toolbox"
 path = "src/main.rs"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [profile.release]
 # Match production: arithmetic wraps instead of panicking on overflow.
 overflow-checks = false
