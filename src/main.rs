@@ -84,13 +84,33 @@ fn terminal_safe(text: &str) -> String {
     out
 }
 
-/// Format characters that change how surrounding text is displayed:
-/// zero-width characters, bidi embedding/override/isolate controls, and the
-/// byte-order mark.
+/// Unicode format characters (general category Cf): characters with no glyph
+/// of their own that control layout or text direction, such as zero-width
+/// characters, bidi controls, tag characters and the byte-order mark.
 fn is_format_char(c: char) -> bool {
     matches!(
         c as u32,
-        0x200B..=0x200F | 0x202A..=0x202E | 0x2066..=0x2069 | 0xFEFF
+        0xAD
+            | 0x600..=0x605
+            | 0x61C
+            | 0x6DD
+            | 0x70F
+            | 0x890..=0x891
+            | 0x8E2
+            | 0x180E
+            | 0x200B..=0x200F
+            | 0x202A..=0x202E
+            | 0x2060..=0x2064
+            | 0x2066..=0x206F
+            | 0xFEFF
+            | 0xFFF9..=0xFFFB
+            | 0x110BD
+            | 0x110CD
+            | 0x13430..=0x13438
+            | 0x1BCA0..=0x1BCA3
+            | 0x1D173..=0x1D17A
+            | 0xE0001
+            | 0xE0020..=0xE007F
     )
 }
 
@@ -184,13 +204,54 @@ mod tests {
     }
 
     #[test]
-    fn terminal_safe_escapes_bidi_and_zero_width_format_characters() {
+    fn terminal_safe_escapes_format_characters() {
         let stored = "a\u{202e}bc\u{200b}d\u{2066}e\u{feff}f";
         assert_eq!(
             terminal_safe(stored),
             "a\\u{202e}bc\\u{200b}d\\u{2066}e\\u{feff}f"
         );
         assert_eq!(terminal_safe("plain ünïcode ✓"), "plain ünïcode ✓");
+    }
+
+    #[test]
+    fn terminal_safe_escapes_every_format_character_range() {
+        // First and last code point of each Cf range in the Unicode Character
+        // Database, including the ones outside the BMP.
+        let ranges = [
+            (0xAD, 0xAD),
+            (0x600, 0x605),
+            (0x61C, 0x61C),
+            (0x6DD, 0x6DD),
+            (0x70F, 0x70F),
+            (0x890, 0x891),
+            (0x8E2, 0x8E2),
+            (0x180E, 0x180E),
+            (0x200B, 0x200F),
+            (0x202A, 0x202E),
+            (0x2060, 0x2064),
+            (0x2066, 0x206F),
+            (0xFEFF, 0xFEFF),
+            (0xFFF9, 0xFFFB),
+            (0x110BD, 0x110BD),
+            (0x110CD, 0x110CD),
+            (0x13430, 0x13438),
+            (0x1BCA0, 0x1BCA3),
+            (0x1D173, 0x1D17A),
+            (0xE0001, 0xE0001),
+            (0xE0020, 0xE007F),
+        ];
+        for (first, last) in ranges {
+            for code in [first, last] {
+                let c = char::from_u32(code).unwrap();
+                assert_eq!(
+                    terminal_safe(&c.to_string()),
+                    format!("\\u{{{code:x}}}"),
+                    "U+{code:04X} should be escaped"
+                );
+            }
+        }
+        // Visible characters on either side of the ranges are untouched.
+        assert_eq!(terminal_safe("\u{200a}\u{2065}"), "\u{200a}\u{2065}");
     }
 
     #[test]
