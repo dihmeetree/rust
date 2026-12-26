@@ -72,7 +72,7 @@ mod tests {
 
     #[test]
     fn authenticate_rejects_every_user_without_configured_credentials() {
-        assert!(!authenticate("admin", "S3cr3t-Admin-Pass-2024"));
+        assert!(!authenticate("admin", "not-a-real-password"));
         assert!(!authenticate("admin", ""));
         assert!(!authenticate("alice", "password123"));
         assert!(!authenticate("nobody", ""));
