@@ -1,6 +1,7 @@
 //! Upload store backed by a directory on disk.
 
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
 /// Directory that backs the upload store (created on first run).
@@ -8,11 +9,22 @@ pub const DATA_DIR: &str = "./data";
 
 /// Make sure the upload directory exists and has a sample file in it.
 pub fn ensure_data_dir() {
-    let _ = fs::create_dir_all(DATA_DIR);
-    let sample = Path::new(DATA_DIR).join("note.txt");
-    if !sample.exists() {
-        let _ = fs::write(sample, "hello from the uploads dir\n");
+    ensure_data_dir_in(Path::new(DATA_DIR));
+}
+
+fn ensure_data_dir_in(dir: &Path) {
+    if let Ok(meta) = fs::symlink_metadata(dir) {
+        if meta.file_type().is_symlink() {
+            return;
+        }
     }
+    let _ = fs::create_dir_all(dir);
+    let sample = dir.join("note.txt");
+    let _ = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(sample)
+        .and_then(|mut file| file.write_all(b"hello from the uploads dir\n"));
 }
 
 /// Resolve `name` to a path directly inside the upload directory.
@@ -85,6 +97,24 @@ mod tests {
             assert!(upload_path(name).is_err(), "accepted {name:?}");
             assert!(read_upload(name).is_err(), "read accepted {name:?}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sample_is_not_written_through_a_symlinked_data_dir() {
+        let base =
+            std::env::temp_dir().join(format!("toolbox-data-test-{}-linked", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let target = base.join("target");
+        fs::create_dir_all(&target).unwrap();
+        let link = base.join("data");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        ensure_data_dir_in(&link);
+        let created = target.join("note.txt").exists();
+        let _ = fs::remove_dir_all(&base);
+
+        assert!(!created, "wrote the sample through a symbolic link");
     }
 
     #[cfg(unix)]
