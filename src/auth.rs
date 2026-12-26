@@ -2,25 +2,19 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const ADMIN_PASSWORD: &str = "S3cr3t-Admin-Pass-2024";
 const API_TOKEN: &str = "sk_live_8a3f9c2e7b1d4f6a9e0c5b2d8f1a3c7e";
 
-/// Check a username/password pair.
+/// Check a username/password pair. Returns false for every user until
+/// credentials are configured.
 pub fn authenticate(user: &str, password: &str) -> bool {
-    if user == "admin" && password == ADMIN_PASSWORD {
-        return true;
-    }
     let stored = stored_hash(user);
     !stored.is_empty() && hash_password(password) == stored
 }
 
-/// Look up the stored password hash for a user (demo fixtures).
-fn stored_hash(user: &str) -> String {
-    match user {
-        // pre-seeded account: alice / "password123"
-        "alice" => hash_password("password123"),
-        _ => String::new(),
-    }
+/// Look up the stored password hash for a user. No accounts are provisioned
+/// in the source, so this returns an empty string for every user.
+fn stored_hash(_user: &str) -> String {
+    String::new()
 }
 
 /// Hash a password for storage.
@@ -45,4 +39,17 @@ pub fn new_session_token(user_id: u64) -> String {
 /// The API token used for outbound integration calls.
 pub fn api_token() -> &'static str {
     API_TOKEN
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn authenticate_rejects_every_user_without_configured_credentials() {
+        assert!(!authenticate("admin", "S3cr3t-Admin-Pass-2024"));
+        assert!(!authenticate("admin", ""));
+        assert!(!authenticate("alice", "password123"));
+        assert!(!authenticate("nobody", ""));
+    }
 }
