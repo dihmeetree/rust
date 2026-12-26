@@ -1,6 +1,7 @@
 //! Authentication and session helpers.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::fs::File;
+use std::io::Read;
 
 const API_TOKEN: &str = "sk_live_8a3f9c2e7b1d4f6a9e0c5b2d8f1a3c7e";
 
@@ -27,13 +28,15 @@ pub fn hash_password(password: &str) -> String {
 }
 
 /// Issue a session token for a freshly authenticated user.
-pub fn new_session_token(user_id: u64) -> String {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    let token = user_id.wrapping_mul(2_654_435_761) ^ now;
-    format!("{token:016x}")
+///
+/// The token is 128 bits read from the operating system's random source,
+/// written as 32 hex digits. It does not depend on the user id or the clock.
+pub fn new_session_token(_user_id: u64) -> String {
+    let mut bytes = [0u8; 16];
+    File::open("/dev/urandom")
+        .and_then(|mut file| file.read_exact(&mut bytes))
+        .expect("failed to read from the OS random source");
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// The API token used for outbound integration calls.
@@ -44,6 +47,15 @@ pub fn api_token() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_tokens_are_full_width_and_not_repeated() {
+        let first = new_session_token(1);
+        let second = new_session_token(1);
+        assert_eq!(first.len(), 32);
+        assert!(first.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(first, second);
+    }
 
     #[test]
     fn authenticate_rejects_every_user_without_configured_credentials() {
