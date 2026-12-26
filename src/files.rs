@@ -39,7 +39,7 @@ fn upload_path(name: &str) -> std::io::Result<PathBuf> {
 ///
 /// An entry that already exists must be a regular file or directory itself,
 /// not a symbolic link or another special file, so reads and writes only
-/// touch the entry in `dir`.
+/// touch the entry in `dir`. `dir` itself must not be a symbolic link.
 fn upload_path_in(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
     let mut parts = Path::new(name).components();
     match (parts.next(), parts.next()) {
@@ -49,6 +49,14 @@ fn upload_path_in(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
                 std::io::ErrorKind::InvalidInput,
                 "file name must be a single plain name",
             ))
+        }
+    }
+    if let Ok(meta) = fs::symlink_metadata(dir) {
+        if meta.file_type().is_symlink() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "upload directory is a symbolic link",
+            ));
         }
     }
     let path = dir.join(name);
@@ -241,6 +249,30 @@ mod tests {
 
         assert!(read.is_err(), "read followed a symbolic link");
         assert!(write.is_err(), "write followed a symbolic link");
+        assert_eq!(kept, "original");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn upload_dir_that_is_a_symlink_is_not_used() {
+        let base =
+            std::env::temp_dir().join(format!("toolbox-upload-test-{}-dirlink", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let target = base.join("target");
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join("kept.txt"), "original").unwrap();
+        let link = base.join("data");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        let saved = save_upload_in(&link, "planted.txt", "planted");
+        let read = read_upload_in(&link, "kept.txt");
+        let planted = target.join("planted.txt").exists();
+        let kept = fs::read_to_string(target.join("kept.txt")).unwrap();
+        let _ = fs::remove_dir_all(&base);
+
+        assert!(saved.is_err(), "saved through a symbolic link directory");
+        assert!(read.is_err(), "read through a symbolic link directory");
+        assert!(!planted, "wrote into the link target");
         assert_eq!(kept, "original");
     }
 
