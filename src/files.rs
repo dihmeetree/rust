@@ -1,7 +1,7 @@
 //! Upload store backed by a directory on disk.
 
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 /// Directory that backs the upload store (created on first run).
@@ -63,9 +63,30 @@ fn upload_path_in(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
     }
 }
 
+/// Largest upload, in bytes, that `read_upload` will return.
+pub const MAX_READ_BYTES: u64 = 1024 * 1024;
+
 /// Read a file the user previously stored in the upload directory.
 pub fn read_upload(name: &str) -> std::io::Result<String> {
-    fs::read_to_string(upload_path(name)?)
+    read_upload_in(Path::new(DATA_DIR), name)
+}
+
+/// Read `name` from `dir`, returning at most `MAX_READ_BYTES` of text.
+///
+/// Reads at most one byte past the limit, so a larger entry is rejected
+/// with `InvalidData` without loading all of it.
+fn read_upload_in(dir: &Path, name: &str) -> std::io::Result<String> {
+    let file = fs::File::open(upload_path_in(dir, name)?)?;
+    let mut contents = String::new();
+    file.take(MAX_READ_BYTES + 1)
+        .read_to_string(&mut contents)?;
+    if contents.len() as u64 > MAX_READ_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "upload is larger than the read limit",
+        ));
+    }
+    Ok(contents)
 }
 
 /// Persist `contents` under `name` in the upload directory.
@@ -98,6 +119,25 @@ mod tests {
             assert!(upload_path(name).is_err(), "accepted {name:?}");
             assert!(read_upload(name).is_err(), "read accepted {name:?}");
         }
+    }
+
+    #[test]
+    fn upload_at_read_limit_is_returned_and_larger_one_is_rejected() {
+        let dir =
+            std::env::temp_dir().join(format!("toolbox-upload-test-{}-limit", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let limit = MAX_READ_BYTES as usize;
+        fs::write(dir.join("at.txt"), "a".repeat(limit)).unwrap();
+        fs::write(dir.join("over.txt"), "a".repeat(limit + 1)).unwrap();
+
+        let at = read_upload_in(&dir, "at.txt");
+        let over = read_upload_in(&dir, "over.txt");
+        let _ = fs::remove_dir_all(&dir);
+
+        assert_eq!(at.unwrap().len(), limit);
+        assert_eq!(over.unwrap_err().kind(), std::io::ErrorKind::InvalidData);
     }
 
     #[cfg(unix)]
