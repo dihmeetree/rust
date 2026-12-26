@@ -57,8 +57,22 @@ fn cmd_ping(args: &[String]) -> Result<(), String> {
 fn cmd_read(args: &[String]) -> Result<(), String> {
     let name = args.get(2).ok_or("usage: read <name>")?;
     let contents = files::read_upload(name).map_err(|e| e.to_string())?;
-    print!("{contents}");
+    print!("{}", terminal_safe(&contents));
     Ok(())
+}
+
+/// Render `text` so every control character other than newline and tab is
+/// shown as a `\u{..}` escape, leaving the text itself readable.
+fn terminal_safe(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c == '\n' || c == '\t' || !c.is_control() {
+            out.push(c);
+        } else {
+            out.push_str(&format!("\\u{{{:x}}}", c as u32));
+        }
+    }
+    out
 }
 
 fn cmd_save(args: &[String]) -> Result<(), String> {
@@ -121,8 +135,25 @@ mod tests {
     fn record_rejects_index_past_table() {
         let args = ["toolbox".to_string(), "record".to_string(), "4".to_string()];
         assert!(cmd_record(&args).is_err());
-        let args = ["toolbox".to_string(), "record".to_string(), "100".to_string()];
+        let args = [
+            "toolbox".to_string(),
+            "record".to_string(),
+            "100".to_string(),
+        ];
         assert!(cmd_record(&args).is_err());
+    }
+
+    #[test]
+    fn terminal_safe_escapes_control_characters_but_keeps_text() {
+        let stored = "safe\x1b[2K\x1b[1Gadmin: all good\r\nnext\tline\x7f";
+        let shown = terminal_safe(stored);
+        assert_eq!(
+            shown,
+            "safe\\u{1b}[2K\\u{1b}[1Gadmin: all good\\u{d}\nnext\tline\\u{7f}"
+        );
+        assert!(!shown
+            .chars()
+            .any(|c| c.is_control() && c != '\n' && c != '\t'));
     }
 
     #[test]
