@@ -3,7 +3,8 @@
 use std::fs::File;
 use std::io::Read;
 
-const API_TOKEN: &str = "sk_live_8a3f9c2e7b1d4f6a9e0c5b2d8f1a3c7e";
+/// Environment variable that holds the integration API token.
+const API_TOKEN_ENV: &str = "TOOLBOX_API_TOKEN";
 
 /// Check a username/password pair. Returns false for every user until
 /// credentials are configured.
@@ -39,9 +40,21 @@ pub fn new_session_token(_user_id: u64) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// The API token used for outbound integration calls.
-pub fn api_token() -> &'static str {
-    API_TOKEN
+/// The API token used for outbound integration calls, read from the
+/// `TOOLBOX_API_TOKEN` environment variable. Returns `None` when it is unset
+/// or empty.
+pub fn api_token() -> Option<String> {
+    std::env::var(API_TOKEN_ENV)
+        .ok()
+        .filter(|token| !token.is_empty())
+}
+
+/// Describe whether the API token is configured, without revealing its value.
+pub fn describe_api_token(token: Option<&str>) -> &'static str {
+    match token {
+        Some(_) => "set",
+        None => "unset",
+    }
 }
 
 #[cfg(test)]
@@ -63,5 +76,13 @@ mod tests {
         assert!(!authenticate("admin", ""));
         assert!(!authenticate("alice", "password123"));
         assert!(!authenticate("nobody", ""));
+    }
+
+    #[test]
+    fn api_token_status_never_includes_the_value() {
+        let status = describe_api_token(Some("sk_test_0123456789abcdef"));
+        assert_eq!(status, "set");
+        assert!(!status.contains("sk_test_0123456789abcdef"));
+        assert_eq!(describe_api_token(None), "unset");
     }
 }

@@ -146,6 +146,10 @@ fn cmd_header(args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_config(_args: &[String]) -> Result<(), String> {
-    println!("integration_api_token={}", auth::api_token());
+    let token = auth::api_token();
+    println!(
+        "integration_api_token={}",
+        auth::describe_api_token(token.as_deref())
+    );
     Ok(())
 }
