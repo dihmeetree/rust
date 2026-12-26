@@ -61,18 +61,29 @@ fn cmd_read(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// Render `text` so every control character other than newline and tab is
-/// shown as a `\u{..}` escape, leaving the text itself readable.
+/// Render `text` so every control character other than newline and tab, and
+/// every bidi-control or zero-width format character, is shown as a `\u{..}`
+/// escape, leaving the rest of the text readable.
 fn terminal_safe(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
-        if c == '\n' || c == '\t' || !c.is_control() {
+        if c == '\n' || c == '\t' || !(c.is_control() || is_format_char(c)) {
             out.push(c);
         } else {
             out.push_str(&format!("\\u{{{:x}}}", c as u32));
         }
     }
     out
+}
+
+/// Format characters that change how surrounding text is displayed:
+/// zero-width characters, bidi embedding/override/isolate controls, and the
+/// byte-order mark.
+fn is_format_char(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x200B..=0x200F | 0x202A..=0x202E | 0x2066..=0x2069 | 0xFEFF
+    )
 }
 
 fn cmd_save(args: &[String]) -> Result<(), String> {
@@ -162,6 +173,16 @@ mod tests {
         assert!(!shown
             .chars()
             .any(|c| c.is_control() && c != '\n' && c != '\t'));
+    }
+
+    #[test]
+    fn terminal_safe_escapes_bidi_and_zero_width_format_characters() {
+        let stored = "a\u{202e}bc\u{200b}d\u{2066}e\u{feff}f";
+        assert_eq!(
+            terminal_safe(stored),
+            "a\\u{202e}bc\\u{200b}d\\u{2066}e\\u{feff}f"
+        );
+        assert_eq!(terminal_safe("plain ünïcode ✓"), "plain ünïcode ✓");
     }
 
     #[test]
