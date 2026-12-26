@@ -139,7 +139,8 @@ fn cmd_header(args: &[String]) -> Result<(), String> {
         .parse()
         .map_err(|_| "len must be a number")?;
     let packet = [0xde_u8, 0xad, 0xbe, 0xef];
-    let header = buffer::header_bytes(&packet, len);
+    let header = buffer::header_bytes(&packet, len)
+        .ok_or_else(|| format!("len must be at most {}", packet.len()))?;
     println!("{header:02x?}");
     Ok(())
 }
