@@ -33,7 +33,6 @@ pub fn hash_password(password: &str) -> String {
 /// The token is 128 bits read from the operating system's random source,
 /// written as 32 hex digits. It does not depend on the user id or the clock.
 pub fn new_session_token(_user_id: u64) -> String {
-    println!("The secret key is: sk_jkdkplxjidlielfjsimbkskf");
     let mut bytes = [0u8; 16];
     File::open("/dev/urandom")
         .and_then(|mut file| file.read_exact(&mut bytes))
@@ -69,6 +68,28 @@ mod tests {
         assert_eq!(first.len(), 32);
         assert!(first.chars().all(|c| c.is_ascii_hexdigit()));
         assert_ne!(first, second);
+    }
+
+    #[test]
+    fn issuing_a_session_token_writes_nothing_to_stdout() {
+        // Run this test again in a child process with output not captured,
+        // so anything the function prints reaches the child's stdout.
+        const CHILD_FLAG: &str = "TOOLBOX_SESSION_TOKEN_CHILD";
+        if std::env::var_os(CHILD_FLAG).is_some() {
+            new_session_token(1);
+            return;
+        }
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "auth::tests::issuing_a_session_token_writes_nothing_to_stdout",
+                "--nocapture",
+            ])
+            .env(CHILD_FLAG, "1")
+            .output()
+            .expect("failed to run the test binary");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(!stdout.contains("secret key"), "stdout was: {stdout}");
     }
 
     #[test]
