@@ -20,7 +20,7 @@ cargo build --release  # release
 toolbox ping <host>              # ping a host once
 toolbox read <name>             # read a file from the upload store
 toolbox save <name> <contents>  # write a file to the upload store
-toolbox login <user> <pass>     # authenticate and mint a session token
+toolbox login <user>            # authenticate (password read from stdin) and mint a session token
 toolbox transfer <amount> <fee> # move funds from alice to bob
 toolbox record <index>          # look up a metrics record by index
 toolbox header <len>            # parse a packet header of the given length

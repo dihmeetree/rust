@@ -50,7 +50,7 @@ fn usage() {
     eprintln!("usage: toolbox <command> [args...]");
     eprintln!(
         "commands: ping <host> | read <name> | save <name> <contents> | \
-login <user> <pass> | transfer <amount> <fee> | record <index> | \
+login <user> (password on stdin) | transfer <amount> <fee> | record <index> | \
 header <len> | config"
     );
 }
@@ -130,10 +130,23 @@ fn unknown_command_error(command: &str) -> String {
     format!("unknown command: {}", terminal_safe(command))
 }
 
+/// Read one line from `input` and return it without the line ending.
+fn read_password<R: std::io::BufRead>(mut input: R) -> Result<String, String> {
+    let mut line = String::new();
+    input
+        .read_line(&mut line)
+        .map_err(|e| format!("failed to read password: {e}"))?;
+    let password = line.trim_end_matches(['\r', '\n']);
+    if password.is_empty() {
+        return Err("no password on stdin".into());
+    }
+    Ok(password.to_string())
+}
+
 fn cmd_login(args: &[String]) -> Result<(), String> {
-    let user = args.get(2).ok_or("usage: login <user> <password>")?;
-    let password = args.get(3).ok_or("usage: login <user> <password>")?;
-    if auth::authenticate(user, password) {
+    let user = args.get(2).ok_or("usage: login <user>  (password on stdin)")?;
+    let password = read_password(std::io::stdin().lock())?;
+    if auth::authenticate(user, &password) {
         let token = auth::new_session_token(accounts::user_id(user));
         println!("ok: session={token}");
         Ok(())
@@ -177,6 +190,19 @@ fn cmd_record(args: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_password_takes_the_first_line_without_its_line_ending() {
+        assert_eq!(read_password(std::io::Cursor::new("s3cret\n")).unwrap(), "s3cret");
+        assert_eq!(read_password(std::io::Cursor::new("s3cret\r\n")).unwrap(), "s3cret");
+        assert_eq!(read_password(std::io::Cursor::new("a b\nignored\n")).unwrap(), "a b");
+    }
+
+    #[test]
+    fn read_password_rejects_empty_input() {
+        assert!(read_password(std::io::Cursor::new("")).is_err());
+        assert!(read_password(std::io::Cursor::new("\n")).is_err());
+    }
 
     #[test]
     fn record_rejects_index_past_table() {
