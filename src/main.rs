@@ -58,8 +58,13 @@ header <len> | config"
 fn cmd_ping(args: &[String]) -> Result<(), String> {
     let host = args.get(2).ok_or("usage: ping <host>")?;
     let output = net::ping_host(host).map_err(|e| e.to_string())?;
-    print!("{output}");
+    print!("{}", ping_report(&output));
     Ok(())
+}
+
+/// Render the text `ping` printed so it is safe to show on a terminal.
+fn ping_report(output: &str) -> String {
+    terminal_safe(output)
 }
 
 fn cmd_read(args: &[String]) -> Result<(), String> {
@@ -227,6 +232,14 @@ mod tests {
         assert!(!shown
             .chars()
             .any(|c| c.is_control() && c != '\n' && c != '\t'));
+    }
+
+    #[test]
+    fn ping_report_escapes_control_characters_in_reply() {
+        let reply = "64 bytes from host\x1b[2K\x1b[1Gadmin: ok\n";
+        let shown = ping_report(reply);
+        assert_eq!(shown, "64 bytes from host\\u{1b}[2K\\u{1b}[1Gadmin: ok\n");
+        assert!(!shown.contains('\x1b'));
     }
 
     #[test]
