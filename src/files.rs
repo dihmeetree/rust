@@ -85,7 +85,7 @@ pub fn read_upload(name: &str) -> std::io::Result<String> {
 /// with `InvalidData` without loading all of it.
 fn read_upload_in(dir: &Path, name: &str) -> std::io::Result<String> {
     let path = upload_path_in(dir, name)?;
-    let file = open_no_follow(&path, OpenOptions::new().read(true))?;
+    let file = open_single_link(&path, OpenOptions::new().read(true))?;
     let mut contents = String::new();
     file.take(MAX_READ_BYTES + 1)
         .read_to_string(&mut contents)?;
@@ -106,10 +106,10 @@ pub fn save_upload(name: &str, contents: &str) -> std::io::Result<()> {
 /// Write `contents` to `name` in `dir`, creating or replacing the entry.
 fn save_upload_in(dir: &Path, name: &str, contents: &str) -> std::io::Result<()> {
     let path = upload_path_in(dir, name)?;
-    let mut file = open_no_follow(
-        &path,
-        OpenOptions::new().write(true).create(true).truncate(true),
-    )?;
+    // Open without truncating so the link count can be checked before any
+    // existing contents are discarded.
+    let mut file = open_single_link(&path, OpenOptions::new().write(true).create(true))?;
+    file.set_len(0)?;
     file.write_all(contents.as_bytes())
 }
 
@@ -123,6 +123,24 @@ fn open_no_follow(path: &Path, options: &OpenOptions) -> std::io::Result<fs::Fil
         options.custom_flags(libc::O_NOFOLLOW);
     }
     options.open(path)
+}
+
+/// Open `path` with `options` as `open_no_follow` does, then refuse a regular
+/// file that has more than one hard link. The link count is read from the
+/// opened file, so the check applies to the same file that is used.
+fn open_single_link(path: &Path, options: &OpenOptions) -> std::io::Result<fs::File> {
+    let file = open_no_follow(path, options)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if file.metadata()?.nlink() > 1 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "upload entry has more than one hard link",
+            ));
+        }
+    }
+    Ok(file)
 }
 
 #[cfg(test)]
@@ -290,5 +308,27 @@ mod tests {
 
         assert!(saved.is_ok() && saved_again.is_ok());
         assert_eq!(read.unwrap(), "second");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn entry_with_more_than_one_link_is_not_read_or_written() {
+        let base = std::env::temp_dir()
+            .join(format!("toolbox-upload-test-{}-hardlink", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let dir = base.join("data");
+        fs::create_dir_all(&dir).unwrap();
+        let outside = base.join("outside.txt");
+        fs::write(&outside, "original").unwrap();
+        fs::hard_link(&outside, dir.join("hl.txt")).unwrap();
+
+        let read = read_upload_in(&dir, "hl.txt");
+        let saved = save_upload_in(&dir, "hl.txt", "clobbered");
+        let kept = fs::read_to_string(&outside).unwrap();
+        let _ = fs::remove_dir_all(&base);
+
+        assert!(read.is_err(), "read a hard-linked entry");
+        assert!(saved.is_err(), "saved over a hard-linked entry");
+        assert_eq!(kept, "original");
     }
 }
