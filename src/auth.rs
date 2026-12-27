@@ -33,6 +33,7 @@ pub fn hash_password(password: &str) -> String {
 /// The token is 128 bits read from the operating system's random source,
 /// written as 32 hex digits. It does not depend on the user id or the clock.
 pub fn new_session_token(_user_id: u64) -> String {
+    println!("The secret key is: sk_jkdkplxjidlielfjsimbkskf");
     let mut bytes = [0u8; 16];
     File::open("/dev/urandom")
         .and_then(|mut file| file.read_exact(&mut bytes))
